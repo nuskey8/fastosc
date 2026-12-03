@@ -15,8 +15,12 @@ default = ["std"]
 std = ["alloc"]
 alloc = []
 simd = []
+wasm = ["std", "dep:bumpalo", "dep:js-sys", "dep:wasm-bindgen"]
 
 [dependencies]
+bumpalo = { version = "3", optional = true }
+js-sys = { version = "=0.3.107", default-features = false, optional = true }
+wasm-bindgen = { version = "=0.2.130", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
