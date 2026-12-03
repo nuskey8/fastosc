@@ -4,6 +4,9 @@
   "description": "Open Sound Control codec powered by fastosc and WebAssembly",
   "license": "MIT OR Apache-2.0",
   "repository": "https://github.com/nuskey8/fastosc.git",
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -13,9 +16,6 @@
     },
     "./fastosc.wasm": "./dist/fastosc_bg.wasm"
   },
-  "files": [
-    "dist"
-  ],
   "scripts": {
     "build": "cargo rustc --manifest-path ../Cargo.toml --release --target wasm32-unknown-unknown --features wasm --lib --crate-type cdylib && wasm-bindgen ../target/wasm32-unknown-unknown/release/fastosc.wasm --target web --out-dir generated --out-name fastosc && vp pack",
     "prepack": "npm run build",
