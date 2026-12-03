@@ -40,6 +40,23 @@ fn main() -> fastosc::Result<()> {
 }
 ```
 
+## TypeScript API
+
+![NPM Version](https://img.shields.io/npm/v/fastosc)
+
+fastoscはWebAssemblyを利用するTypeScript APIも提供しています。
+
+```sh
+npm install fastosc
+```
+
+```ts
+import { decodeUdp, encodePacket } from "fastosc";
+
+const bytes = encodePacket(["message", "/synth/gain", [["f", 0.5]]]);
+const packet = decodeUdp(bytes);
+```
+
 ## 型の対応
 
 OSC 1.0 / 1.1 の全タイプタグに対応しています。

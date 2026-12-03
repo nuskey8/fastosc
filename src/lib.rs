@@ -11,6 +11,9 @@ mod simd;
 mod types;
 mod wire;
 
+#[cfg(feature = "wasm")]
+pub mod wasm;
+
 pub use address::{Matcher, match_address_pattern, verify_address, verify_address_pattern};
 pub use decoder::{
     DecodeArgs, MTU, OscArg, OscArray, OscBundle, OscMessage, OscPacket, decode_tcp, decode_udp,
