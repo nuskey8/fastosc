@@ -12,8 +12,8 @@
   <rect x="144" y="39" width="7.6" height="12" fill="#2563eb"/>
   <text class="val" x="157.6" y="49">4.5 ns</text>
   <text class="label" x="136" y="71" text-anchor="end">fastosc (simd)</text>
-  <rect x="144" y="61" width="9.7" height="12" fill="#0ea5e9"/>
-  <text class="val" x="159.7" y="71">5.7 ns</text>
+  <rect x="144" y="61" width="7.1" height="12" fill="#0ea5e9"/>
+  <text class="val" x="157.1" y="71">4.2 ns</text>
   <text class="label" x="136" y="93" text-anchor="end">rosc</text>
   <rect x="144" y="83" width="230.0" height="12" fill="#cbd5e1"/>
   <text class="val" x="380.0" y="93">135.8 ns</text>
@@ -32,8 +32,8 @@
   <rect x="600" y="39" width="12.0" height="12" fill="#2563eb"/>
   <text class="val" x="618.0" y="49">5.8 ns</text>
   <text class="label" x="592" y="71" text-anchor="end">fastosc (simd)</text>
-  <rect x="600" y="61" width="12.0" height="12" fill="#0ea5e9"/>
-  <text class="val" x="618.0" y="71">5.8 ns</text>
+  <rect x="600" y="61" width="3.7" height="12" fill="#0ea5e9"/>
+  <text class="val" x="609.7" y="71">1.8 ns</text>
   <text class="label" x="592" y="93" text-anchor="end">rosc (reused_vec)</text>
   <rect x="600" y="83" width="31.3" height="12" fill="#cbd5e1"/>
   <text class="val" x="637.3" y="93">15.1 ns</text>
@@ -50,10 +50,10 @@
   <line x1="144" y1="212" x2="144" y2="322" stroke="#ddd" stroke-width="1"/>
   <text class="label" x="136" y="227" text-anchor="end">fastosc</text>
   <rect x="144" y="217" width="6.9" height="12" fill="#2563eb"/>
-  <text class="val" x="156.9" y="227">144.9 ns</text>
+  <text class="val" x="156.9" y="227">143.9 ns</text>
   <text class="label" x="136" y="249" text-anchor="end">fastosc (simd)</text>
-  <rect x="144" y="239" width="5.4" height="12" fill="#0ea5e9"/>
-  <text class="val" x="155.4" y="249">112.0 ns</text>
+  <rect x="144" y="239" width="4.8" height="12" fill="#0ea5e9"/>
+  <text class="val" x="154.8" y="249">99.8 ns</text>
   <text class="label" x="136" y="271" text-anchor="end">rosc</text>
   <rect x="144" y="261" width="213.7" height="12" fill="#cbd5e1"/>
   <text class="val" x="363.7" y="271">4.47 µs</text>
@@ -66,11 +66,11 @@
   <text class="title" x="472" y="198">Encode: bundle_64_msgs (Writer → slice)</text>
   <line x1="600" y1="212" x2="600" y2="300" stroke="#ddd" stroke-width="1"/>
   <text class="label" x="592" y="227" text-anchor="end">fastosc</text>
-  <rect x="600" y="217" width="11.8" height="12" fill="#2563eb"/>
-  <text class="val" x="617.8" y="227">99.0 ns</text>
+  <rect x="600" y="217" width="11.4" height="12" fill="#2563eb"/>
+  <text class="val" x="617.4" y="227">95.7 ns</text>
   <text class="label" x="592" y="249" text-anchor="end">fastosc (simd)</text>
-  <rect x="600" y="239" width="12.9" height="12" fill="#0ea5e9"/>
-  <text class="val" x="618.9" y="249">108.3 ns</text>
+  <rect x="600" y="239" width="11.4" height="12" fill="#0ea5e9"/>
+  <text class="val" x="617.4" y="249">95.9 ns</text>
   <text class="label" x="592" y="271" text-anchor="end">rosc (reused_vec)</text>
   <rect x="600" y="261" width="230.0" height="12" fill="#cbd5e1"/>
   <text class="val" x="836.0" y="271">1.93 µs</text>

@@ -117,6 +117,49 @@ impl RawWriter {
                     ptr::write_unaligned(self.cur.add(len - 4) as *mut u32, tail);
                 }
             } else {
+                #[cfg(feature = "simd")]
+                {
+                    if len <= 32 {
+                        let src = bytes.as_ptr();
+                        let head = core::simd::u8x16::from_array(ptr::read_unaligned(
+                            src as *const [u8; 16],
+                        ));
+                        ptr::write_unaligned(self.cur as *mut [u8; 16], head.to_array());
+                        if len <= 20 {
+                            let tail = ptr::read_unaligned(src.add(len - 4) as *const u32);
+                            ptr::write_unaligned(self.cur.add(len - 4) as *mut u32, tail);
+                        } else if len <= 24 {
+                            let tail = ptr::read_unaligned(src.add(len - 8) as *const u64);
+                            ptr::write_unaligned(self.cur.add(len - 8) as *mut u64, tail);
+                        } else {
+                            let tail = core::simd::u8x16::from_array(ptr::read_unaligned(
+                                src.add(len - 16) as *const [u8; 16],
+                            ));
+                            ptr::write_unaligned(
+                                self.cur.add(len - 16) as *mut [u8; 16],
+                                tail.to_array(),
+                            );
+                        }
+                        self.cur = self.cur.add(padded);
+                        return;
+                    }
+                    if len <= 64 {
+                        let src = bytes.as_ptr();
+                        let head = core::simd::u8x32::from_array(ptr::read_unaligned(
+                            src as *const [u8; 32],
+                        ));
+                        let tail = core::simd::u8x32::from_array(ptr::read_unaligned(
+                            src.add(len - 32) as *const [u8; 32],
+                        ));
+                        ptr::write_unaligned(self.cur as *mut [u8; 32], head.to_array());
+                        ptr::write_unaligned(
+                            self.cur.add(len - 32) as *mut [u8; 32],
+                            tail.to_array(),
+                        );
+                        self.cur = self.cur.add(padded);
+                        return;
+                    }
+                }
                 ptr::copy_nonoverlapping(bytes.as_ptr(), self.cur, len);
             }
             self.cur = self.cur.add(padded);

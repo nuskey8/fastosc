@@ -12,9 +12,9 @@ const HI_U32: u32 = 0x8080_8080;
 /// Scans an OSC NUL-terminated 4-byte padded byte string, simultaneously tracking whether
 /// all bytes before the NUL terminator are ASCII.
 ///
-/// Uses an inline 24-byte (3 x u64) SWAR prologue for short/medium strings (covering almost
-/// all OSC addresses and short strings with zero SIMD setup or function calls), then transitions
-/// to a 32-byte unrolled `core::simd` loop for longer strings (`>= 24` bytes) when `feature = "simd"`.
+/// With `feature = "simd"`, uses an inline 32-byte (2 x `u8x16`) SIMD prologue and transitions
+/// to a 64-byte (4 x `u8x16`) unrolled loop for longer strings; without `simd`, falls back to
+/// an inline 24-byte (3 x `u64`) SWAR prologue and 64-bit SWAR loop.
 ///
 /// Returns `(str_bytes_without_nul, remaining_buf, is_all_ascii)`.
 #[inline(always)]
@@ -24,47 +24,39 @@ pub(crate) fn scan_osc_str_raw(buf: &[u8]) -> Result<(&[u8], &[u8], bool)> {
         return Err(OscError::UnexpectedEof);
     }
 
-    let ptr = buf.as_ptr();
-    if len >= 8 {
-        let w0 = u64::from_le_bytes(unsafe { core::ptr::read_unaligned(ptr as *const [u8; 8]) });
-        let z0 = w0.wrapping_sub(LO_U64) & !w0 & HI_U64;
-        if z0 != 0 {
-            let f = (z0.trailing_zeros() >> 3) as usize;
-            let total = padded_str_len(f);
-            let is_ascii = ((w0 & (1u64 << (f << 3)).wrapping_sub(1)) & HI_U64) == 0;
-            unsafe {
-                return Ok((buf.get_unchecked(..f), buf.get_unchecked(total..), is_ascii));
-            }
-        }
+    #[cfg(feature = "simd")]
+    {
         if len >= 16 {
-            let w1 =
-                u64::from_le_bytes(unsafe { core::ptr::read_unaligned(ptr.add(8) as *const [u8; 8]) });
-            let z1 = w1.wrapping_sub(LO_U64) & !w1 & HI_U64;
-            if z1 != 0 {
-                let f = (z1.trailing_zeros() >> 3) as usize;
-                let str_len = 8 + f;
-                let total = padded_str_len(str_len);
-                let is_ascii =
-                    ((w0 | (w1 & (1u64 << (f << 3)).wrapping_sub(1))) & HI_U64) == 0;
+            return portable_simd::scan_osc_str_raw_inline(buf);
+        }
+        scan_osc_str_swar(buf, 0, true)
+    }
+
+    #[cfg(not(feature = "simd"))]
+    {
+        let ptr = buf.as_ptr();
+        if len >= 8 {
+            let w0 = u64::from_le_bytes(unsafe { core::ptr::read_unaligned(ptr as *const [u8; 8]) });
+            let z0 = w0.wrapping_sub(LO_U64) & !w0 & HI_U64;
+            if z0 != 0 {
+                let f = (z0.trailing_zeros() >> 3) as usize;
+                let total = padded_str_len(f);
+                let is_ascii = ((w0 & (1u64 << (f << 3)).wrapping_sub(1)) & HI_U64) == 0;
                 unsafe {
-                    return Ok((
-                        buf.get_unchecked(..str_len),
-                        buf.get_unchecked(total..),
-                        is_ascii,
-                    ));
+                    return Ok((buf.get_unchecked(..f), buf.get_unchecked(total..), is_ascii));
                 }
             }
-            if len >= 24 {
-                let w2 = u64::from_le_bytes(unsafe {
-                    core::ptr::read_unaligned(ptr.add(16) as *const [u8; 8])
+            if len >= 16 {
+                let w1 = u64::from_le_bytes(unsafe {
+                    core::ptr::read_unaligned(ptr.add(8) as *const [u8; 8])
                 });
-                let z2 = w2.wrapping_sub(LO_U64) & !w2 & HI_U64;
-                if z2 != 0 {
-                    let f = (z2.trailing_zeros() >> 3) as usize;
-                    let str_len = 16 + f;
+                let z1 = w1.wrapping_sub(LO_U64) & !w1 & HI_U64;
+                if z1 != 0 {
+                    let f = (z1.trailing_zeros() >> 3) as usize;
+                    let str_len = 8 + f;
                     let total = padded_str_len(str_len);
                     let is_ascii =
-                        ((w0 | w1 | (w2 & (1u64 << (f << 3)).wrapping_sub(1))) & HI_U64) == 0;
+                        ((w0 | (w1 & (1u64 << (f << 3)).wrapping_sub(1))) & HI_U64) == 0;
                     unsafe {
                         return Ok((
                             buf.get_unchecked(..str_len),
@@ -73,21 +65,35 @@ pub(crate) fn scan_osc_str_raw(buf: &[u8]) -> Result<(&[u8], &[u8], bool)> {
                         ));
                     }
                 }
-                let prior_or = w0 | w1 | w2;
-                #[cfg(feature = "simd")]
-                {
-                    if len >= 40 {
-                        return portable_simd::scan_osc_str_raw_from_24(buf, prior_or);
+                if len >= 24 {
+                    let w2 = u64::from_le_bytes(unsafe {
+                        core::ptr::read_unaligned(ptr.add(16) as *const [u8; 8])
+                    });
+                    let z2 = w2.wrapping_sub(LO_U64) & !w2 & HI_U64;
+                    if z2 != 0 {
+                        let f = (z2.trailing_zeros() >> 3) as usize;
+                        let str_len = 16 + f;
+                        let total = padded_str_len(str_len);
+                        let is_ascii =
+                            ((w0 | w1 | (w2 & (1u64 << (f << 3)).wrapping_sub(1))) & HI_U64) == 0;
+                        unsafe {
+                            return Ok((
+                                buf.get_unchecked(..str_len),
+                                buf.get_unchecked(total..),
+                                is_ascii,
+                            ));
+                        }
                     }
+                    let prior_or = w0 | w1 | w2;
+                    return scan_osc_str_swar(buf, 24, (prior_or & HI_U64) == 0);
                 }
-                return scan_osc_str_swar(buf, 24, (prior_or & HI_U64) == 0);
+                return scan_osc_str_swar(buf, 16, ((w0 | w1) & HI_U64) == 0);
             }
-            return scan_osc_str_swar(buf, 16, ((w0 | w1) & HI_U64) == 0);
+            return scan_osc_str_swar(buf, 8, (w0 & HI_U64) == 0);
         }
-        return scan_osc_str_swar(buf, 8, (w0 & HI_U64) == 0);
-    }
 
-    scan_osc_str_swar(buf, 0, true)
+        scan_osc_str_swar(buf, 0, true)
+    }
 }
 
 /// Scans an OSC NUL-terminated 4-byte padded byte string WITHOUT ASCII tracking
@@ -239,48 +245,53 @@ fn scan_osc_str_swar(buf: &[u8], mut pos: usize, prior_ascii: bool) -> Result<(&
 #[inline(always)]
 pub(crate) unsafe fn scan_osc_str_prevalidated(buf: &[u8]) -> (&[u8], &[u8]) {
     let len = buf.len();
-    let ptr = buf.as_ptr();
+    #[cfg(feature = "simd")]
     unsafe {
-        if len >= 8 {
-            let w0 = u64::from_le_bytes(core::ptr::read_unaligned(ptr as *const [u8; 8]));
-            let z0 = w0.wrapping_sub(LO_U64) & !w0 & HI_U64;
-            if z0 != 0 {
-                let f = (z0.trailing_zeros() >> 3) as usize;
-                let total = padded_str_len(f);
-                return (buf.get_unchecked(..f), buf.get_unchecked(total..));
-            }
-            if len >= 16 {
-                let w1 =
-                    u64::from_le_bytes(core::ptr::read_unaligned(ptr.add(8) as *const [u8; 8]));
-                let z1 = w1.wrapping_sub(LO_U64) & !w1 & HI_U64;
-                if z1 != 0 {
-                    let str_len = 8 + (z1.trailing_zeros() >> 3) as usize;
-                    let total = padded_str_len(str_len);
-                    return (buf.get_unchecked(..str_len), buf.get_unchecked(total..));
+        if len >= 16 {
+            return portable_simd::scan_osc_str_prevalidated_inline(buf);
+        }
+        scan_osc_str_swar_prevalidated(buf, 0)
+    }
+
+    #[cfg(not(feature = "simd"))]
+    {
+        let ptr = buf.as_ptr();
+        unsafe {
+            if len >= 8 {
+                let w0 = u64::from_le_bytes(core::ptr::read_unaligned(ptr as *const [u8; 8]));
+                let z0 = w0.wrapping_sub(LO_U64) & !w0 & HI_U64;
+                if z0 != 0 {
+                    let f = (z0.trailing_zeros() >> 3) as usize;
+                    let total = padded_str_len(f);
+                    return (buf.get_unchecked(..f), buf.get_unchecked(total..));
                 }
-                if len >= 24 {
-                    let w2 = u64::from_le_bytes(core::ptr::read_unaligned(
-                        ptr.add(16) as *const [u8; 8],
-                    ));
-                    let z2 = w2.wrapping_sub(LO_U64) & !w2 & HI_U64;
-                    if z2 != 0 {
-                        let str_len = 16 + (z2.trailing_zeros() >> 3) as usize;
+                if len >= 16 {
+                    let w1 =
+                        u64::from_le_bytes(core::ptr::read_unaligned(ptr.add(8) as *const [u8; 8]));
+                    let z1 = w1.wrapping_sub(LO_U64) & !w1 & HI_U64;
+                    if z1 != 0 {
+                        let str_len = 8 + (z1.trailing_zeros() >> 3) as usize;
                         let total = padded_str_len(str_len);
                         return (buf.get_unchecked(..str_len), buf.get_unchecked(total..));
                     }
-                    #[cfg(feature = "simd")]
-                    {
-                        if len >= 40 {
-                            return portable_simd::scan_osc_str_prevalidated_from(buf, 24);
+                    if len >= 24 {
+                        let w2 = u64::from_le_bytes(core::ptr::read_unaligned(
+                            ptr.add(16) as *const [u8; 8],
+                        ));
+                        let z2 = w2.wrapping_sub(LO_U64) & !w2 & HI_U64;
+                        if z2 != 0 {
+                            let str_len = 16 + (z2.trailing_zeros() >> 3) as usize;
+                            let total = padded_str_len(str_len);
+                            return (buf.get_unchecked(..str_len), buf.get_unchecked(total..));
                         }
+                        return scan_osc_str_swar_prevalidated(buf, 24);
                     }
-                    return scan_osc_str_swar_prevalidated(buf, 24);
+                    return scan_osc_str_swar_prevalidated(buf, 16);
                 }
-                return scan_osc_str_swar_prevalidated(buf, 16);
+                return scan_osc_str_swar_prevalidated(buf, 8);
             }
-            return scan_osc_str_swar_prevalidated(buf, 8);
+            scan_osc_str_swar_prevalidated(buf, 0)
         }
-        scan_osc_str_swar_prevalidated(buf, 0)
     }
 }
 
@@ -462,9 +473,7 @@ mod portable_simd {
     use core::simd::num::SimdUint;
     use core::simd::{Simd, u8x16, u32x4, u64x2};
 
-    use super::{
-        HI_U64, find_first_pattern_meta_scalar, scan_osc_bytes_swar_no_ascii, scan_osc_str_swar,
-    };
+    use super::{find_first_pattern_meta_scalar, scan_osc_bytes_swar_no_ascii, scan_osc_str_swar};
     #[cfg(target_endian = "little")]
     use super::{copy_swap_u32_scalar, copy_swap_u64_scalar};
     use crate::error::Result;
@@ -473,6 +482,30 @@ mod portable_simd {
     const LANE_INDICES: u8x16 =
         Simd::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 
+    /// Finds the index of the first `0` byte in `v` (caller guarantees at least one lane is `0`).
+    ///
+    /// Uses `to_bitmask` on x86/x86_64 (single `pmovmskb` instruction) and two-word `u64`
+    /// `trailing_zeros` on ARM64 / WASM where `to_bitmask` requires multi-instruction emulation.
+    #[inline(always)]
+    fn first_zero_u8x16(v: u8x16) -> usize {
+        let eq = v.simd_eq(u8x16::splat(0));
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        {
+            eq.to_bitmask().trailing_zeros() as usize
+        }
+        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+        {
+            let bytes: [u8; 16] = eq.select(u8x16::splat(0xFF), u8x16::splat(0)).to_array();
+            let lo = u64::from_le_bytes(bytes[0..8].try_into().unwrap());
+            if lo != 0 {
+                (lo.trailing_zeros() >> 3) as usize
+            } else {
+                let hi = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
+                8 + (hi.trailing_zeros() >> 3) as usize
+            }
+        }
+    }
+
     #[inline(always)]
     fn finish_zero_in_vec(
         buf: &[u8],
@@ -480,13 +513,17 @@ mod portable_simd {
         v: u8x16,
         ascii_or: u8x16,
     ) -> Result<(&[u8], &[u8], bool)> {
-        let zero = u8x16::splat(0);
-        let first_zero = v.simd_eq(zero).to_bitmask().trailing_zeros() as usize;
+        let first_zero = first_zero_u8x16(v);
         let str_len = pos + first_zero;
         let total_len = padded_str_len(str_len);
-        let before_nul = LANE_INDICES.simd_lt(u8x16::splat(first_zero as u8));
-        let combined = ascii_or | before_nul.select(v, zero);
-        let is_ascii = combined.reduce_max() < 0x80;
+        // Fast path: if every byte across `ascii_or` and `v` (including padding) is < 0x80,
+        // the string is guaranteed ASCII without building a per-lane mask.
+        let is_ascii = if (ascii_or | v).reduce_max() < 0x80 {
+            true
+        } else {
+            let before_nul = LANE_INDICES.simd_lt(u8x16::splat(first_zero as u8));
+            (ascii_or | before_nul.select(v, u8x16::splat(0))).reduce_max() < 0x80
+        };
         // SAFETY: `first_zero <= 15`, so `str_len < total_len <= pos + 16 <= buf.len()`.
         unsafe {
             Ok((
@@ -497,32 +534,74 @@ mod portable_simd {
         }
     }
 
-    /// Continues scanning from offset 24 after the 24-byte SWAR prologue found no NUL.
-    #[inline(never)]
-    pub fn scan_osc_str_raw_from_24(buf: &[u8], prior_or: u64) -> Result<(&[u8], &[u8], bool)> {
+    /// Inline 32-byte (2 x `u8x16`) SIMD prologue for `scan_osc_str_raw` (`buf.len() >= 16`).
+    #[inline(always)]
+    pub fn scan_osc_str_raw_inline(buf: &[u8]) -> Result<(&[u8], &[u8], bool)> {
         let len = buf.len();
         let ptr = buf.as_ptr();
-        let mut pos = 24usize;
-        let mut ascii_or = u8x16::splat(if (prior_or & HI_U64) == 0 { 0 } else { 0x80 });
-
-        while pos + 32 <= len {
-            let c0 = unsafe { core::ptr::read_unaligned(ptr.add(pos) as *const [u8; 16]) };
-            let c1 = unsafe { core::ptr::read_unaligned(ptr.add(pos + 16) as *const [u8; 16]) };
-            let v0 = u8x16::from_array(c0);
-            let v1 = u8x16::from_array(c1);
-            if v0.simd_min(v1).reduce_min() == 0 {
-                if v0.reduce_min() == 0 {
-                    return finish_zero_in_vec(buf, pos, v0, ascii_or);
-                }
-                return finish_zero_in_vec(buf, pos + 16, v1, ascii_or | v0);
+        let v0 = u8x16::from_array(unsafe { core::ptr::read_unaligned(ptr as *const [u8; 16]) });
+        if v0.reduce_min() == 0 {
+            return finish_zero_in_vec(buf, 0, v0, u8x16::splat(0));
+        }
+        if len >= 32 {
+            let v1 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(16) as *const [u8; 16])
+            });
+            if v1.reduce_min() == 0 {
+                return finish_zero_in_vec(buf, 16, v1, v0);
             }
-            ascii_or |= v0 | v1;
-            pos += 32;
+            let ascii_or = v0 | v1;
+            if len >= 48 {
+                return scan_osc_str_raw_from_32(buf, ascii_or);
+            }
+            return scan_osc_str_swar(buf, 32, ascii_or.reduce_max() < 0x80);
+        }
+        scan_osc_str_swar(buf, 16, v0.reduce_max() < 0x80)
+    }
+
+    /// 64-byte (4 x `u8x16`) unrolled SIMD loop continuing from offset 32.
+    #[inline(never)]
+    fn scan_osc_str_raw_from_32(buf: &[u8], mut ascii_or: u8x16) -> Result<(&[u8], &[u8], bool)> {
+        let len = buf.len();
+        let ptr = buf.as_ptr();
+        let mut pos = 32usize;
+
+        while pos + 64 <= len {
+            let v0 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(pos) as *const [u8; 16])
+            });
+            let v1 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(pos + 16) as *const [u8; 16])
+            });
+            let v2 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(pos + 32) as *const [u8; 16])
+            });
+            let v3 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(pos + 48) as *const [u8; 16])
+            });
+            let m01 = v0.simd_min(v1);
+            let m23 = v2.simd_min(v3);
+            if m01.simd_min(m23).reduce_min() == 0 {
+                if m01.reduce_min() == 0 {
+                    if v0.reduce_min() == 0 {
+                        return finish_zero_in_vec(buf, pos, v0, ascii_or);
+                    }
+                    return finish_zero_in_vec(buf, pos + 16, v1, ascii_or | v0);
+                }
+                let ascii_01 = ascii_or | v0 | v1;
+                if v2.reduce_min() == 0 {
+                    return finish_zero_in_vec(buf, pos + 32, v2, ascii_01);
+                }
+                return finish_zero_in_vec(buf, pos + 48, v3, ascii_01 | v2);
+            }
+            ascii_or |= (v0 | v1) | (v2 | v3);
+            pos += 64;
         }
 
-        if pos + 16 <= len {
-            let c0 = unsafe { core::ptr::read_unaligned(ptr.add(pos) as *const [u8; 16]) };
-            let v0 = u8x16::from_array(c0);
+        while pos + 16 <= len {
+            let v0 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(pos) as *const [u8; 16])
+            });
             if v0.reduce_min() == 0 {
                 return finish_zero_in_vec(buf, pos, v0, ascii_or);
             }
@@ -539,38 +618,49 @@ mod portable_simd {
         let len = buf.len();
         let ptr = buf.as_ptr();
         let mut pos = 8usize;
-        let zero = u8x16::splat(0);
 
-        while pos + 32 <= len {
+        while pos + 64 <= len {
             let v0 = u8x16::from_array(unsafe {
                 core::ptr::read_unaligned(ptr.add(pos) as *const [u8; 16])
             });
             let v1 = u8x16::from_array(unsafe {
                 core::ptr::read_unaligned(ptr.add(pos + 16) as *const [u8; 16])
             });
-            if v0.simd_min(v1).reduce_min() == 0 {
-                let (v, base) = if v0.reduce_min() == 0 {
-                    (v0, pos)
+            let v2 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(pos + 32) as *const [u8; 16])
+            });
+            let v3 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(pos + 48) as *const [u8; 16])
+            });
+            let m01 = v0.simd_min(v1);
+            let m23 = v2.simd_min(v3);
+            if m01.simd_min(m23).reduce_min() == 0 {
+                let (v, base) = if m01.reduce_min() == 0 {
+                    if v0.reduce_min() == 0 {
+                        (v0, pos)
+                    } else {
+                        (v1, pos + 16)
+                    }
+                } else if v2.reduce_min() == 0 {
+                    (v2, pos + 32)
                 } else {
-                    (v1, pos + 16)
+                    (v3, pos + 48)
                 };
-                let first_zero = v.simd_eq(zero).to_bitmask().trailing_zeros() as usize;
-                let str_len = base + first_zero;
+                let str_len = base + first_zero_u8x16(v);
                 let total_len = padded_str_len(str_len);
                 unsafe {
                     return Ok((buf.get_unchecked(..str_len), buf.get_unchecked(total_len..)));
                 }
             }
-            pos += 32;
+            pos += 64;
         }
 
-        if pos + 16 <= len {
+        while pos + 16 <= len {
             let v0 = u8x16::from_array(unsafe {
                 core::ptr::read_unaligned(ptr.add(pos) as *const [u8; 16])
             });
             if v0.reduce_min() == 0 {
-                let first_zero = v0.simd_eq(zero).to_bitmask().trailing_zeros() as usize;
-                let str_len = pos + first_zero;
+                let str_len = pos + first_zero_u8x16(v0);
                 let total_len = padded_str_len(str_len);
                 unsafe {
                     return Ok((buf.get_unchecked(..str_len), buf.get_unchecked(total_len..)));
@@ -582,39 +672,79 @@ mod portable_simd {
         scan_osc_bytes_swar_no_ascii(buf, pos)
     }
 
-    #[inline(never)]
-    pub unsafe fn scan_osc_str_prevalidated_from(buf: &[u8], mut pos: usize) -> (&[u8], &[u8]) {
+    /// Inline 32-byte (2 x `u8x16`) SIMD prologue for prevalidated strings (`buf.len() >= 16`).
+    #[inline(always)]
+    pub unsafe fn scan_osc_str_prevalidated_inline(buf: &[u8]) -> (&[u8], &[u8]) {
         let len = buf.len();
         let ptr = buf.as_ptr();
-        let zero = u8x16::splat(0);
         unsafe {
-            while pos + 32 <= len {
+            let v0 = u8x16::from_array(core::ptr::read_unaligned(ptr as *const [u8; 16]));
+            if v0.reduce_min() == 0 {
+                let str_len = first_zero_u8x16(v0);
+                let total_len = padded_str_len(str_len);
+                return (buf.get_unchecked(..str_len), buf.get_unchecked(total_len..));
+            }
+            if len >= 32 {
+                let v1 =
+                    u8x16::from_array(core::ptr::read_unaligned(ptr.add(16) as *const [u8; 16]));
+                if v1.reduce_min() == 0 {
+                    let str_len = 16 + first_zero_u8x16(v1);
+                    let total_len = padded_str_len(str_len);
+                    return (buf.get_unchecked(..str_len), buf.get_unchecked(total_len..));
+                }
+                if len >= 48 {
+                    return scan_osc_str_prevalidated_from(buf, 32);
+                }
+                return super::scan_osc_str_swar_prevalidated(buf, 32);
+            }
+            super::scan_osc_str_swar_prevalidated(buf, 16)
+        }
+    }
+
+    #[inline(never)]
+    unsafe fn scan_osc_str_prevalidated_from(buf: &[u8], mut pos: usize) -> (&[u8], &[u8]) {
+        let len = buf.len();
+        let ptr = buf.as_ptr();
+        unsafe {
+            while pos + 64 <= len {
                 let v0 = u8x16::from_array(core::ptr::read_unaligned(
                     ptr.add(pos) as *const [u8; 16],
                 ));
                 let v1 = u8x16::from_array(core::ptr::read_unaligned(
                     ptr.add(pos + 16) as *const [u8; 16],
                 ));
-                if v0.simd_min(v1).reduce_min() == 0 {
-                    let (v, base) = if v0.reduce_min() == 0 {
-                        (v0, pos)
+                let v2 = u8x16::from_array(core::ptr::read_unaligned(
+                    ptr.add(pos + 32) as *const [u8; 16],
+                ));
+                let v3 = u8x16::from_array(core::ptr::read_unaligned(
+                    ptr.add(pos + 48) as *const [u8; 16],
+                ));
+                let m01 = v0.simd_min(v1);
+                let m23 = v2.simd_min(v3);
+                if m01.simd_min(m23).reduce_min() == 0 {
+                    let (v, base) = if m01.reduce_min() == 0 {
+                        if v0.reduce_min() == 0 {
+                            (v0, pos)
+                        } else {
+                            (v1, pos + 16)
+                        }
+                    } else if v2.reduce_min() == 0 {
+                        (v2, pos + 32)
                     } else {
-                        (v1, pos + 16)
+                        (v3, pos + 48)
                     };
-                    let first_zero = v.simd_eq(zero).to_bitmask().trailing_zeros() as usize;
-                    let str_len = base + first_zero;
+                    let str_len = base + first_zero_u8x16(v);
                     let total_len = padded_str_len(str_len);
                     return (buf.get_unchecked(..str_len), buf.get_unchecked(total_len..));
                 }
-                pos += 32;
+                pos += 64;
             }
-            if pos + 16 <= len {
+            while pos + 16 <= len {
                 let v0 = u8x16::from_array(core::ptr::read_unaligned(
                     ptr.add(pos) as *const [u8; 16],
                 ));
                 if v0.reduce_min() == 0 {
-                    let first_zero = v0.simd_eq(zero).to_bitmask().trailing_zeros() as usize;
-                    let str_len = pos + first_zero;
+                    let str_len = pos + first_zero_u8x16(v0);
                     let total_len = padded_str_len(str_len);
                     return (buf.get_unchecked(..str_len), buf.get_unchecked(total_len..));
                 }
@@ -629,23 +759,37 @@ mod portable_simd {
         let len = bytes.len();
         let ptr = bytes.as_ptr();
         let target = u8x16::splat(needle);
-        let mut acc = core::simd::Mask::<i8, 16>::splat(true);
+        let mut acc = u8x16::splat(0);
         let mut i = 0usize;
 
-        while i + 32 <= len {
-            let c0 = unsafe { core::ptr::read_unaligned(ptr.add(i) as *const [u8; 16]) };
-            let c1 = unsafe { core::ptr::read_unaligned(ptr.add(i + 16) as *const [u8; 16]) };
-            acc &= u8x16::from_array(c0).simd_eq(target) & u8x16::from_array(c1).simd_eq(target);
-            i += 32;
+        while i + 64 <= len {
+            let v0 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(i) as *const [u8; 16])
+            }) ^ target;
+            let v1 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(i + 16) as *const [u8; 16])
+            }) ^ target;
+            let v2 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(i + 32) as *const [u8; 16])
+            }) ^ target;
+            let v3 = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(i + 48) as *const [u8; 16])
+            }) ^ target;
+            acc |= (v0 | v1) | (v2 | v3);
+            i += 64;
         }
         while i + 16 <= len {
-            let c = unsafe { core::ptr::read_unaligned(ptr.add(i) as *const [u8; 16]) };
-            acc &= u8x16::from_array(c).simd_eq(target);
+            let v = u8x16::from_array(unsafe {
+                core::ptr::read_unaligned(ptr.add(i) as *const [u8; 16])
+            }) ^ target;
+            acc |= v;
             i += 16;
         }
-        let tail = unsafe { core::ptr::read_unaligned(ptr.add(len - 16) as *const [u8; 16]) };
-        acc &= u8x16::from_array(tail).simd_eq(target);
-        acc.all()
+        let tail = u8x16::from_array(unsafe {
+            core::ptr::read_unaligned(ptr.add(len - 16) as *const [u8; 16])
+        }) ^ target;
+        acc |= tail;
+        acc.reduce_max() == 0
     }
 
     #[inline(always)]
@@ -662,9 +806,23 @@ mod portable_simd {
             let c = unsafe { core::ptr::read_unaligned(ptr.add(pos) as *const [u8; 16]) };
             let v = u8x16::from_array(c);
             let matched = v.simd_eq(v_star) | v.simd_eq(v_q) | v.simd_eq(v_lb) | v.simd_eq(v_lc);
-            let mask = matched.to_bitmask();
-            if mask != 0 {
-                return pos + mask.trailing_zeros() as usize;
+            if matched.any() {
+                #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+                {
+                    return pos + matched.to_bitmask().trailing_zeros() as usize;
+                }
+                #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+                {
+                    let bytes: [u8; 16] = matched
+                        .select(u8x16::splat(0xFF), u8x16::splat(0))
+                        .to_array();
+                    let lo = u64::from_le_bytes(bytes[0..8].try_into().unwrap());
+                    if lo != 0 {
+                        return pos + (lo.trailing_zeros() >> 3) as usize;
+                    }
+                    let hi = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
+                    return pos + 8 + (hi.trailing_zeros() >> 3) as usize;
+                }
             }
             pos += 16;
         }
@@ -674,27 +832,37 @@ mod portable_simd {
     #[cfg(target_endian = "little")]
     #[inline(always)]
     pub unsafe fn copy_swap_u32_bytes(src: *const u8, dst: *mut u8, count: usize) {
-        let mut i = 0usize;
+        let mut s = src;
+        let mut d = dst;
+        let mut rem = count;
         unsafe {
-            while i + 8 <= count {
-                let off = i * 4;
-                let a0 = core::ptr::read_unaligned(src.add(off) as *const [u32; 4]);
-                let a1 = core::ptr::read_unaligned(src.add(off + 16) as *const [u32; 4]);
+            while rem >= 16 {
+                let a0 = core::ptr::read_unaligned(s as *const [u32; 4]);
+                let a1 = core::ptr::read_unaligned(s.add(16) as *const [u32; 4]);
+                let a2 = core::ptr::read_unaligned(s.add(32) as *const [u32; 4]);
+                let a3 = core::ptr::read_unaligned(s.add(48) as *const [u32; 4]);
                 let s0 = u32x4::from_array(a0).swap_bytes().to_array();
                 let s1 = u32x4::from_array(a1).swap_bytes().to_array();
-                core::ptr::write_unaligned(dst.add(off) as *mut [u32; 4], s0);
-                core::ptr::write_unaligned(dst.add(off + 16) as *mut [u32; 4], s1);
-                i += 8;
+                let s2 = u32x4::from_array(a2).swap_bytes().to_array();
+                let s3 = u32x4::from_array(a3).swap_bytes().to_array();
+                core::ptr::write_unaligned(d as *mut [u32; 4], s0);
+                core::ptr::write_unaligned(d.add(16) as *mut [u32; 4], s1);
+                core::ptr::write_unaligned(d.add(32) as *mut [u32; 4], s2);
+                core::ptr::write_unaligned(d.add(48) as *mut [u32; 4], s3);
+                s = s.add(64);
+                d = d.add(64);
+                rem -= 16;
             }
-            if i + 4 <= count {
-                let off = i * 4;
-                let a0 = core::ptr::read_unaligned(src.add(off) as *const [u32; 4]);
+            while rem >= 4 {
+                let a0 = core::ptr::read_unaligned(s as *const [u32; 4]);
                 let s0 = u32x4::from_array(a0).swap_bytes().to_array();
-                core::ptr::write_unaligned(dst.add(off) as *mut [u32; 4], s0);
-                i += 4;
+                core::ptr::write_unaligned(d as *mut [u32; 4], s0);
+                s = s.add(16);
+                d = d.add(16);
+                rem -= 4;
             }
-            if i < count {
-                copy_swap_u32_scalar(src.add(i * 4), dst.add(i * 4), count - i);
+            if rem > 0 {
+                copy_swap_u32_scalar(s, d, rem);
             }
         }
     }
@@ -702,27 +870,37 @@ mod portable_simd {
     #[cfg(target_endian = "little")]
     #[inline(always)]
     pub unsafe fn copy_swap_u64_bytes(src: *const u8, dst: *mut u8, count: usize) {
-        let mut i = 0usize;
+        let mut s = src;
+        let mut d = dst;
+        let mut rem = count;
         unsafe {
-            while i + 4 <= count {
-                let off = i * 8;
-                let a0 = core::ptr::read_unaligned(src.add(off) as *const [u64; 2]);
-                let a1 = core::ptr::read_unaligned(src.add(off + 16) as *const [u64; 2]);
+            while rem >= 8 {
+                let a0 = core::ptr::read_unaligned(s as *const [u64; 2]);
+                let a1 = core::ptr::read_unaligned(s.add(16) as *const [u64; 2]);
+                let a2 = core::ptr::read_unaligned(s.add(32) as *const [u64; 2]);
+                let a3 = core::ptr::read_unaligned(s.add(48) as *const [u64; 2]);
                 let s0 = u64x2::from_array(a0).swap_bytes().to_array();
                 let s1 = u64x2::from_array(a1).swap_bytes().to_array();
-                core::ptr::write_unaligned(dst.add(off) as *mut [u64; 2], s0);
-                core::ptr::write_unaligned(dst.add(off + 16) as *mut [u64; 2], s1);
-                i += 4;
+                let s2 = u64x2::from_array(a2).swap_bytes().to_array();
+                let s3 = u64x2::from_array(a3).swap_bytes().to_array();
+                core::ptr::write_unaligned(d as *mut [u64; 2], s0);
+                core::ptr::write_unaligned(d.add(16) as *mut [u64; 2], s1);
+                core::ptr::write_unaligned(d.add(32) as *mut [u64; 2], s2);
+                core::ptr::write_unaligned(d.add(48) as *mut [u64; 2], s3);
+                s = s.add(64);
+                d = d.add(64);
+                rem -= 8;
             }
-            if i + 2 <= count {
-                let off = i * 8;
-                let a0 = core::ptr::read_unaligned(src.add(off) as *const [u64; 2]);
+            while rem >= 2 {
+                let a0 = core::ptr::read_unaligned(s as *const [u64; 2]);
                 let s0 = u64x2::from_array(a0).swap_bytes().to_array();
-                core::ptr::write_unaligned(dst.add(off) as *mut [u64; 2], s0);
-                i += 2;
+                core::ptr::write_unaligned(d as *mut [u64; 2], s0);
+                s = s.add(16);
+                d = d.add(16);
+                rem -= 2;
             }
-            if i < count {
-                copy_swap_u64_scalar(src.add(i * 8), dst.add(i * 8), count - i);
+            if rem > 0 {
+                copy_swap_u64_scalar(s, d, rem);
             }
         }
     }

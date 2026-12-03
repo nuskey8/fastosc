@@ -80,31 +80,31 @@ The following crates were compared:
 ### Decoding
 
 | Benchmark | `fastosc` | `fastosc` (`simd`) | `rosc` | `osc-codec10` | `oscr` | `tinyosc` | vs `rosc` |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `small_message_1f` | **4.5 ns** | 5.7 ns | 135.8 ns | 39.7 ns | 39.6 ns | 40.1 ns | **30.0x** |
-| `lemur_bundle_4f` | 38.2 ns | **17.1 ns** | 219.8 ns | 75.0 ns | — | — | **12.8x** |
-| `large_mixed_300args` | 1.05 µs | **995.5 ns** | 5.82 µs | 2.60 µs | 3.86 µs | 3.32 µs | **5.8x** |
-| `long_string_1kb` | 75.5 ns | **31.9 ns** | 565.5 ns | 430.9 ns | 366.5 ns | 387.8 ns | **17.7x** |
-| `bulk_1024_floats` (`decode_f32_slice`) | 144.9 ns | **112.0 ns** | 4.47 µs | 3.27 µs | 4.81 µs | — | **39.9x** |
-| `bundle_64_msgs` | 1.37 µs | **671.0 ns** | 10.35 µs | — | — | — | **15.4x** |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `small_message_1f` | 4.5 ns | **4.2 ns** | 135.8 ns | 39.7 ns | 39.6 ns | 40.1 ns | **32.7x** |
+| `lemur_bundle_4f` | 14.3 ns | **13.2 ns** | 219.8 ns | 75.0 ns | — | — | **16.6x** |
+| `large_mixed_300args` | **972.7 ns** | 1.01 µs | 5.82 µs | 2.60 µs | 3.86 µs | 3.32 µs | **6.0x** |
+| `long_string_1kb` | 73.2 ns | **20.5 ns** | 565.5 ns | 430.9 ns | 366.5 ns | 387.8 ns | **27.6x** |
+| `bulk_1024_floats` (`decode_f32_slice`) | 143.9 ns | **99.8 ns** | 4.47 µs | 3.27 µs | 4.81 µs | — | **44.8x** |
+| `bundle_64_msgs` | 1.37 µs | **636.7 ns** | 10.35 µs | — | — | — | **16.3x** |
 
 ### Encoding
 
 | Benchmark | `fastosc` | `fastosc` (`simd`) | `rosc` (`reused_vec`) | `osc-codec10` | `oscr` | `tinyosc` | vs `rosc` |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `small_message_1f` (tuple → slice) | **5.8 ns** | 5.8 ns | 15.1 ns* | 106.1 ns | 14.8 ns | 110.8 ns | **2.6x** |
-| `1000_ints` (`&[i32]` → slice) | **85.7 ns** | 87.3 ns | 4.04 µs | 2.23 µs | 1.17 µs | 6.28 µs | **47.1x** |
-| `1000_strings` (`OscPacketRef` → slice) | **2.17 µs** | 2.75 µs | 7.78 µs | 5.62 µs | 6.27 µs | — | **3.6x** |
-| `bundle_64_msgs` (`Writer` → slice) | **99.0 ns** | 108.3 ns | 1.93 µs | — | 1.40 µs | — | **19.5x** |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `small_message_1f` (tuple → slice) | 5.8 ns | **1.8 ns** | 15.1 ns | 106.1 ns | 14.8 ns | 110.8 ns | **8.4x** |
+| `1000_ints` (`&[i32]` → slice) | **83.3 ns** | 86.1 ns | 4.04 µs | 2.23 µs | 1.17 µs | 6.28 µs | **48.5x** |
+| `1000_strings` (`OscPacketRef` → slice) | 2.13 µs | **2.00 µs** | 7.78 µs | 5.62 µs | 6.27 µs | — | **3.9x** |
+| `bundle_64_msgs` (`Writer` → slice) | **95.7 ns** | 95.9 ns | 1.93 µs | — | 1.40 µs | — | **20.1x** |
 
 ### Address Pattern Matching
 
 | Benchmark | `fastosc` | `fastosc` (`simd`) | `rosc` | vs `rosc` |
-| --- | --- | --- | --- | --- |
-| `matcher_new` | 38.1 ns | **33.7 ns** | 1.07 µs | **31.6x** |
-| `match_hit` | **24.9 ns** | 25.1 ns | 30.1 ns | **1.2x** |
-| `match_miss` | 22.4 ns | **22.1 ns** | 27.9 ns | **1.3x** |
+| --- | ---: | ---: | ---: | ---: |
+| `matcher_new` | 36.8 ns | **30.5 ns** | 1.07 µs | **35.0x** |
+| `match_hit` | 24.5 ns | **24.4 ns** | 30.1 ns | **1.2x** |
+| `match_miss` | 22.4 ns | **22.4 ns** | 27.9 ns | **1.2x** |
 
 ## License
 
-`fastosc` is dual-licensed under the [MIT License](https://www.google.com/search?q=LICENSE-MIT) and the [Apache 2.0 License](https://www.google.com/search?q=LICENSE-APACHE); you may use it under either license at your option.
+`fastosc` is dual-licensed under the [MIT License](LICENSE-MIT) and the [Apache 2.0 License](LICENSE-APACHE); you may use it under either license at your option.
