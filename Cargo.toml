@@ -1,0 +1,35 @@
+[package]
+name = "fastosc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Ultra-fast, zero-copy, zero-allocation Open Sound Control (OSC 1.0/1.1) library for Rust"
+license = "MIT OR Apache-2.0"
+keywords = ["osc", "audio", "no-std", "simd", "zero-copy"]
+categories = ["multimedia::audio", "encoding", "no-std", "network-programming", "wasm"]
+repository = "https://github.com/nuskey8/fastosc"
+readme = "README.md"
+
+[features]
+default = ["std"]
+std = ["alloc"]
+alloc = []
+simd = []
+
+[dependencies]
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+osc-codec10 = "0.1"
+osc-types10 = "0.1.0-alpha.2"
+oscr = "0.1"
+rosc = "0.11"
+tinyosc = "0.0.3"
+
+[[bench]]
+name = "osc_bench"
+harness = false
+
+[profile.bench]
+lto = "thin"
+codegen-units = 1
