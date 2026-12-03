@@ -1,6 +1,6 @@
 # fastosc
 
-Ultra-fast, zero-copy, zero-allocation Open Sound Control (OSC 1.0/1.1) library for Rust
+Ultra-fast, zero-copy, zero-allocation Open Sound Control (OSC 1.0/1.1) library for Rust / WebAssembly
 
 [![Crates.io version](https://img.shields.io/crates/v/fastosc.svg?style=flat-square)](https://crates.io/crates/fastosc)
 [![docs.rs docs](https://img.shields.io/badge/docs-latest-blue.svg?style=flat-square)](https://docs.rs/fastosc)
@@ -40,7 +40,7 @@ fn main() -> fastosc::Result<()> {
 }
 ```
 
-## TypeScript API
+## TypeScript API (WebAssembly)
 
 ![NPM Version](https://img.shields.io/npm/v/fastosc)
 
